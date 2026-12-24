@@ -51,7 +51,7 @@ supports it unchanged by pointing `base_url` at the proxy.
 - [x] Split / Graph-full / Grid-full modes persisted per workbook (platform config dir: `~/.config/gridtalk/ui-state.json` on Linux, `%APPDATA%\gridtalk\ui-state.json` on Windows)
 - [x] Settings window (config path, verbatim-send notice, llama.cpp GPU layers and context limit)
 - [x] First-run wizard (privacy posture → backend/model → ready; writes `config.toml`, persisted `first_run_done`)
-- [x] Installers: tag-triggered release workflow (Linux/Windows archives attached to the GitHub Release; macOS is not a target, decision 0004) + `scripts/install.sh`; release workflow is exercised on the first `v*` tag
+- [x] Installers: tag-triggered release workflow (Linux/Windows archives attached to the GitHub Release; macOS is not a target, decision 0004) + `scripts/install.sh`. The release workflow first ran on `v0.6.0` (2026-12-24): the test gate, the draft release and the Linux archive worked, and the Windows packaging step failed, because it looked for the Vulkan loader in the SDK's `Bin` and the SDK action puts it in `runtime\x64`. The path is corrected, and the workflow can now be started by hand for a tag that exists (`gh workflow run release.yml --ref main -f tag=vX.Y.Z`): a tag push runs the workflow file of the tagged commit, so this is how a release is finished after a fix to the workflow, without moving the tag
 
 - [x] Real-model generation: llama.cpp over Vulkan generates from real GGUFs incl. Qwen3-MoE (see Single-engine pivot below)
 - [x] Gridcraft ribbon reuse: companion-app composition (`gridtalk open-in-gridcraft`), decision 0003 — embedding rejected (forked egui + `SheetApp` ownership)
