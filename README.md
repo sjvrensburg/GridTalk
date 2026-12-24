@@ -19,7 +19,7 @@ practice and we have no Apple hardware to test on.
 
 ## Status
 
-Working local-first prototype: CSV/TSV/XLSX/XLSM/XLS/ODS ingestion, XLSB as values only (via the
+Working local-first prototype: CSV/TSV/XLSX/XLSM/XLS/XLSB ingestion, ODS as values only (via the
 vendored Gridcraft engine), a lifted property graph with cited
 answers, hybrid lexical+embedding search, an investigate harness in
 which the model chooses its own tool calls, a dual-view desktop UI, and real local GGUF generation on

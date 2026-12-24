@@ -174,6 +174,9 @@ fn describe(e: CellError) -> &'static str {
         CellError::Busy => "a Python cell is waiting to run",
         CellError::Timeout => "a Python cell ran past the time limit",
         CellError::Blocked => "Python cannot run here",
+        // Gridcraft's evaluation-only variants, which it keeps out of
+        // its documentation and never stores in a cell.
+        _ => "an error raised while calculating",
     }
 }
 

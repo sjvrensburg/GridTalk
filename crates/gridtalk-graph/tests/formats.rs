@@ -1,5 +1,5 @@
 //! The Excel formats beyond `.xlsx`: `.xlsm`/`.xltx`/`.xltm`, `.xls`
-//! (BIFF8), `.xlsb` (values only), files whose extension does not match
+//! (BIFF8), `.xlsb` (BIFF12), files whose extension does not match
 //! their content, and encrypted workbooks. Every file is built here:
 //! packages with Gridcraft's writer and the zip crate, BIFF8 and BIFF12
 //! records by hand from the public MS-XLS and MS-XLSB layouts.
@@ -9,8 +9,7 @@ use gridcraft_model::{Cell, Formula, Workbook};
 use gridcraft_xlsx::{testing, write_xlsx_as, XlsxKind};
 use gridtalk_graph::eval::{eval_cell_value_in_workbook, Value as EvalValue};
 use gridtalk_graph::{
-    build_graph, has_macros, load_bytes, to_package_bytes, values_only_warning, CellValue,
-    IngestError, WorkbookSnapshot,
+    build_graph, has_macros, load_bytes, to_package_bytes, CellValue, IngestError, WorkbookSnapshot,
 };
 use std::io::Write;
 use std::path::Path;
@@ -243,28 +242,33 @@ fn xls_formulas_are_read_as_formulas() {
 }
 
 #[test]
-fn xlsb_opens_as_values_only_with_a_warning() {
+fn xlsb_formulas_are_read_as_formulas() {
     let wb = load("binary.xlsb", &xlsb()).unwrap();
     assert_eq!(wb.sheets[0].name, "Data");
     assert_eq!(wb.sheets[0].get(1, 0), CellValue::Number(3.0));
-    // The formula is its saved result, a constant.
-    assert_eq!(wb.sheets[0].get(2, 0), CellValue::Number(5.0));
+    // The formula keeps its text and the result the file saved.
     assert_eq!(
-        wb.warnings[0],
-        values_only_warning("xlsb"),
-        "{:?}",
-        wb.warnings
+        wb.sheets[0].get(2, 0),
+        CellValue::Formula {
+            expr: "A1+A2".into(),
+            cached: Some(Box::new(CellValue::Number(5.0))),
+        }
     );
-    // Gridcraft's own warning follows.
+    assert_formula_sum(&wb);
     assert!(
-        wb.warnings
-            .iter()
-            .any(|w| w.contains("XLSB data-only import")),
+        !wb.warnings.iter().any(|w| w.contains("values only")),
         "{:?}",
         wb.warnings
     );
-    let (_, violations) = build_graph(&wb);
-    assert!(violations.is_empty(), "{violations:?}");
+    // Gridcraft says what an XLSB import leaves out (formatting).
+    assert!(
+        wb.warnings.iter().any(|w| w.contains("XLSB import")),
+        "{:?}",
+        wb.warnings
+    );
+    // The Gridcraft workbook is kept, so saving as .xlsx works.
+    let saved = to_package_bytes(&wb, "xlsx").unwrap();
+    assert_formula_sum(&load("saved.xlsx", &saved).unwrap());
 }
 
 #[test]

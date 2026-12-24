@@ -3,11 +3,18 @@
 //! graph's region and column nodes.
 //!
 //! Gridcraft resolves sheet qualifiers, 3D spans (`Jan:Mar!A2` reads
-//! A2 on every sheet from Jan to Mar), whole rows and columns, and
-//! ranges whose ends carry their own sheet. It only flags defined
-//! names as dynamic, so names are resolved here, through their own
-//! formulas. A formula Gridcraft cannot parse falls back to GridTalk's
-//! lexical extractor, so it still contributes the edges it did before.
+//! A2 on every sheet from Jan to Mar), whole rows and columns, ranges
+//! whose ends carry their own sheet, and defined names (a sheet's own
+//! name before the workbook's, names that refer to names). Some names
+//! it leaves alone and flags the formula dynamic instead: a name with
+//! relative references, names in a cycle, a chain past its depth
+//! limit. For a formula it flags dynamic, the names are also followed
+//! here, through their own formulas, so those still give the edges
+//! they did before Gridcraft resolved names. A relative name is read
+//! as its definition is written, which is the cell it means only when
+//! used from A1. A formula Gridcraft cannot parse falls back to
+//! GridTalk's lexical extractor, so it still contributes the edges it
+//! did before.
 
 use crate::{
     formula_refs_qualified_on, gridcraft_names, sheet_name_eq, Graph, NodeKind, WorkbookSnapshot,
@@ -20,7 +27,7 @@ use std::collections::HashSet;
 /// 0-based rectangle (r0, c0, r1, c1).
 pub type Area = (usize, Bounds);
 
-/// How deep defined names may refer to other names.
+/// How deep the fallback follows names that refer to other names.
 const MAX_NAME_DEPTH: usize = 8;
 
 /// Resolves formula precedents for one snapshot.
@@ -38,7 +45,7 @@ impl Lineage {
             .iter()
             .map(|s| std::sync::Arc::new(gridcraft_model::Sheet::new(s.name.clone())))
             .collect();
-        wb.names = gridcraft_names(snapshot);
+        *wb.names_mut() = gridcraft_names(snapshot);
         Lineage { wb }
     }
 
@@ -47,7 +54,16 @@ impl Lineage {
     pub fn areas(&self, snapshot: &WorkbookSnapshot, sheet: usize, expr: &str) -> Vec<Area> {
         let mut out = Vec::new();
         match gridcraft_formula::parse(expr.strip_prefix('=').unwrap_or(expr)) {
-            Ok(e) => self.collect(sheet, &e, 0, &mut HashSet::new(), &mut out),
+            Ok(e) => {
+                let mut expanded = HashSet::new();
+                self.collect(sheet, &e, 0, &mut expanded, &mut out);
+                if !expanded.is_empty() {
+                    // Following a name here repeats the areas Gridcraft
+                    // had already found through it.
+                    let mut seen = HashSet::new();
+                    out.retain(|a| seen.insert(*a));
+                }
+            }
             Err(_) => {
                 // Unparseable: keep the lexical extractor's cells.
                 let home = snapshot.sheets.get(sheet).map(|s| s.name.as_str());
@@ -68,7 +84,10 @@ impl Lineage {
         out
     }
 
-    /// `expanded`: the names already resolved for this formula. A name
+    /// Gridcraft's areas for `e`, and, when it flags `e` dynamic, the
+    /// areas of the names in it, followed through their definitions.
+    ///
+    /// `expanded`: the names already followed for this formula. A name
     /// resolves to the same areas wherever it appears (always from the
     /// formula's sheet), so each is expanded once: repeated or cyclic
     /// names cannot multiply the work.
@@ -80,9 +99,10 @@ impl Lineage {
         expanded: &mut HashSet<String>,
         out: &mut Vec<Area>,
     ) {
-        let (areas, _) = gridcraft_calc::eval::precedents(&self.wb, sheet, e);
+        let (areas, dynamic) = gridcraft_calc::eval::precedents(&self.wb, sheet, e);
         out.extend(areas.into_iter().map(|a| (a.sheet, bounds(a.range))));
-        if depth >= MAX_NAME_DEPTH {
+        // Not dynamic: Gridcraft resolved every name in `e`.
+        if !dynamic || depth >= MAX_NAME_DEPTH {
             return;
         }
         let mut names: Vec<&str> = Vec::new();
