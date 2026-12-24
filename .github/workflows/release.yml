@@ -2,8 +2,23 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Build and publish the release of a tag that already exists, with
+  # this file as it is on the branch the run is started from:
+  #   gh workflow run release.yml --ref main -f tag=v0.6.0
+  # A tag push runs the workflow file of the tagged commit, so this is
+  # how a release is finished after a fix to this file, without moving
+  # the tag. The source that is built is still the tagged commit.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v0.6.0"
+        required: true
+        type: string
 permissions:
   contents: write
+env:
+  # Read in scripts as $RELEASE_TAG, never pasted in as an expression.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   create:
     runs-on: ubuntu-latest
@@ -11,6 +26,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: true
+          # Only a tag: a manual run given a branch name fails here.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: Cache Vulkan SDK (Linux)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -52,7 +69,7 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          TAG_VERSION="${RELEASE_TAG#v}"
           CRATE_VERSION=$(grep -m1 '^version = ' crates/gridtalk-app/Cargo.toml | cut -d'"' -f2)
           UI_VERSION=$(grep -m1 '^version = ' crates/gridtalk-ui/Cargo.toml | cut -d'"' -f2)
           echo "tag=$TAG_VERSION crate=$CRATE_VERSION ui=$UI_VERSION"
@@ -63,7 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --draft --generate-notes --notes "Binaries: gridtalk (CLI, llama.cpp over Vulkan for local GGUF generation (Linux/Windows)) and gridtalk-ui (desktop). Local model is the private default; external endpoints receive cell values verbatim."
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes --notes "Binaries: gridtalk (CLI, llama.cpp over Vulkan for local GGUF generation (Linux/Windows)) and gridtalk-ui (desktop). Local model is the private default; external endpoints receive cell values verbatim."
   build:
     needs: create
     runs-on: ${{ matrix.os }}
@@ -75,6 +92,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: true
+          # Only a tag: a manual run given a branch name fails here.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: Install Rust
         shell: bash
         run: rustup toolchain install stable --component rustfmt,clippy --profile minimal && rustup default stable
@@ -151,7 +170,7 @@ jobs:
           # Bundle the Vulkan loader so driverless machines reach
           # the CPU fallback instead of failing at load time.
           cp "$VULKAN_SDK/lib/libvulkan.so.1" dist/
-          tar -czf "gridtalk-${{ github.ref_name }}-${{ runner.os }}.tar.gz" -C dist .
+          tar -czf "gridtalk-${RELEASE_TAG}-${{ runner.os }}.tar.gz" -C dist .
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -165,15 +184,17 @@ jobs:
           Copy-Item licenses/README.md dist/licenses-README.md
           # The binary hard-links the Vulkan loader; bundle it so a
           # driverless Windows machine starts (CPU fallback) instead
-          # of failing at loader time.
-          $loader = Join-Path $env:VULKAN_SDK "Bin/vulkan-1.dll"
-          if (Test-Path $loader) { Copy-Item $loader dist/ } else { throw "vulkan-1.dll not found under VULKAN_SDK ($env:VULKAN_SDK)" }
-          Compress-Archive -Path dist/* -DestinationPath "gridtalk-${{ github.ref_name }}-Windows.zip"
+          # of failing at loader time. The SDK's Bin has no loader:
+          # install-vulkan-sdk-action (install_runtime) puts the
+          # runtime in <SDK>\runtime\x64.
+          $loader = Join-Path $env:VULKAN_SDK "runtime/x64/vulkan-1.dll"
+          if (Test-Path $loader) { Copy-Item $loader dist/ } else { throw "vulkan-1.dll not found at $loader" }
+          Compress-Archive -Path dist/* -DestinationPath "gridtalk-$($env:RELEASE_TAG)-Windows.zip"
       - name: Upload to GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" gridtalk-${{ github.ref_name }}-* --clobber
+        run: gh release upload "$RELEASE_TAG" "gridtalk-${RELEASE_TAG}-"* --clobber
 
   publish:
     needs: build
@@ -185,8 +206,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Verify both OS assets exist before going public.
-          ASSETS=$(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json assets --jq '[.assets[].name] | join(" ")')
+          ASSETS=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '[.assets[].name] | join(" ")')
           echo "assets: $ASSETS"
           case "$ASSETS" in *".tar.gz"*) ;; *) echo "missing Linux .tar.gz asset"; exit 1;; esac
           case "$ASSETS" in *".zip"*) ;; *) echo "missing Windows .zip asset"; exit 1;; esac
-          gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
+          gh release edit "$RELEASE_TAG" --draft=false --repo "${{ github.repository }}"
