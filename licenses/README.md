@@ -6,6 +6,9 @@
   its `LICENSE-MIT`, `LICENSE-APACHE` and `NOTICE` are copied into
   release packages as `Gridcraft-LICENSE-MIT`,
   `Gridcraft-LICENSE-APACHE` and `Gridcraft-NOTICE`.
+- Gridcraft's file readers are `storytold/craft-libs` crates
+  (MIT/Apache-2.0, the `craft-*` packages in `Cargo.lock`), fetched
+  from their git repository at the revision Gridcraft pins.
 - Remaining crates.io dependencies are listed in `Cargo.lock`; their
   licences are the standard crates.io MIT/Apache-2.0 terms recorded
   in each crate's manifest.

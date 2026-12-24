@@ -562,7 +562,7 @@ fn check_package_unpacked(bytes: &[u8]) -> Result<(), IngestError> {
         if total > MAX_UNPACKED_BYTES {
             return Err(IngestError::Parse(format!(
                 "spreadsheet package unpacks to more than {MAX_UNPACKED_BYTES} bytes (the cap was passed at {}, which declares {} bytes)",
-                entry.name(),
+                String::from_utf8_lossy(entry.name_raw()),
                 entry.size()
             )));
         }
@@ -671,8 +671,8 @@ pub fn load_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<WorkbookSnapsh
 }
 
 /// What GridTalk puts before Gridcraft's own warning for a format it
-/// reads as values only (`xlsb`, `ods`): what that means for the graph
-/// and the tools. It is a workbook's first warning.
+/// reads as values only (`ods`): what that means for the graph and the
+/// tools. It is a workbook's first warning.
 pub fn values_only_warning(format: &str) -> String {
     format!(
         "Opened as values only: GridTalk cannot read .{format} formulas yet, so every formula cell holds its last saved result as a constant. There are no formula dependencies in the graph, list_formulas finds none, and what_if changes nothing downstream. For live formulas, save the workbook as .xlsx and open that."
@@ -737,10 +737,8 @@ pub fn load_gridcraft_bytes(
             "this .{ext} file holds {label} content and was read as {label}"
         ));
     }
-    match format {
-        Format::Xlsb => warnings.push(values_only_warning("xlsb")),
-        Format::Ods => warnings.push(values_only_warning("ods")),
-        _ => {}
+    if format == Format::Ods {
+        warnings.push(values_only_warning("ods"));
     }
     warnings.extend(report.warnings);
     snapshot.warnings = warnings;
@@ -955,7 +953,7 @@ fn overlay_snapshot(
     }
     rename_structured_refs(&mut gc, &renames);
     if wb.names != snapshot_names(source) {
-        gc.names = gridcraft_names(wb);
+        *gc.names_mut() = gridcraft_names(wb);
     }
     gc
 }
@@ -1107,7 +1105,7 @@ fn build_from_snapshot(wb: &WorkbookSnapshot) -> gridcraft_model::Workbook {
         gc.sheets
             .push(std::sync::Arc::new(gridcraft_model::Sheet::new("Sheet1")));
     }
-    gc.names = gridcraft_names(wb);
+    *gc.names_mut() = gridcraft_names(wb);
     gc
 }
 
@@ -2960,6 +2958,7 @@ mod tests {
             totals_label: None,
             formula: None,
             unique_name: None,
+            query_field_id: None,
             xml: None,
         };
         s.tables.push(gridcraft_model::Table {
@@ -2978,6 +2977,7 @@ mod tests {
             filter: Vec::new(),
             table_type: None,
             connection_id: None,
+            query_table: None,
         });
         gridcraft_xlsx::write_xlsx(&gc).unwrap()
     }
@@ -3551,6 +3551,31 @@ mod tests {
         }
         let areas = lineage::Lineage::new(&wb).areas(&wb, 0, "X+Y");
         assert_eq!(areas, vec![(0, (1, 0, 1, 0))]);
+    }
+
+    #[test]
+    fn names_gridcraft_leaves_unresolved_are_followed_here() {
+        let mut wb = parse_delimited("d", "Sheet1", "A,B\n1,=Fixed+Left\n", ',');
+        for (name, formula) in [("Fixed", "Sheet1!$A$2"), ("Left", "Sheet1!B1")] {
+            wb.names.push(DefinedName {
+                name: name.into(),
+                scope: None,
+                formula: formula.into(),
+            });
+        }
+        let lineage = lineage::Lineage::new(&wb);
+        // Gridcraft resolves an absolute name itself: its area comes
+        // once, not again from following the name here.
+        assert_eq!(
+            lineage.areas(&wb, 0, "Fixed+Fixed"),
+            vec![(0, (1, 0, 1, 0))]
+        );
+        // It leaves a name with relative references alone and flags the
+        // formula dynamic; the name is then read as it is written.
+        assert_eq!(
+            lineage.areas(&wb, 0, "Fixed+Left"),
+            vec![(0, (1, 0, 1, 0)), (0, (0, 1, 0, 1))]
+        );
     }
 
     #[test]

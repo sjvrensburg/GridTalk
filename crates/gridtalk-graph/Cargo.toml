@@ -14,7 +14,7 @@ gridcraft-calc = { path = "../../vendor/gridcraft/crates/calc" }
 gridcraft-formula = { path = "../../vendor/gridcraft/crates/formula" }
 # Only to read a package's zip directory before Gridcraft parses it;
 # the same version and features as Gridcraft's own.
-zip = { version = "3", default-features = false, features = ["deflate"] }
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 # Builds encrypted workbooks and compound (CFB) files in tests.

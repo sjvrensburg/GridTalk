@@ -188,7 +188,7 @@ pub fn top_help() -> String {
         }
     }
     out.push_str(
-        "\nFiles: .csv, .tsv, .xlsx, .xlsm, .xltx, .xltm, .xls, .xlsb (values only) and .ods (values only).\nRun `gridtalk help <command>` for one command.\nConfig: GRIDTALK_CONFIG=/path/to/config.toml (default: <config dir>/gridtalk/config.toml, else the local echo backend).\n",
+        "\nFiles: .csv, .tsv, .xlsx, .xlsm, .xltx, .xltm, .xls, .xlsb and .ods (values only).\nRun `gridtalk help <command>` for one command.\nConfig: GRIDTALK_CONFIG=/path/to/config.toml (default: <config dir>/gridtalk/config.toml, else the local echo backend).\n",
     );
     out.push_str(EXIT_CODES);
     out
